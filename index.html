@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>多模态可达性分析系统 - 连续可达性热力图</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- 引入 Leaflet Draw 样式 -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" />
+    <style>
+        body { 
+            margin: 0; 
+            padding: 0; 
+            font-family: "Microsoft YaHei", sans-serif; 
+            height: 100vh;
+            display: flex;
+        }
+        
+        /* 左侧交互栏样式 */
+        #sidebar {
+            width: 320px;
+            height: 100vh;
+            background: #f5f5f5;
+            padding: 20px;
+            box-shadow: 2px 0 5px rgba(0,0,0,0.1);
+            z-index: 1000;
+            overflow-y: auto;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        #sidebar h2 {
+            margin-top: 0;
+            color: #333;
+            font-size: 20px;
+        }
+        
+        .control-panel {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        
+        .control-panel label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #555;
+            font-size: 14px;
+        }
+        
+        .control-panel select {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+            background-color: #fff;
+        }
+        
+        .control-panel button {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 4px;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        
+        .btn-primary {
+            background-color: #0078A8;
+            color: white;
+        }
+        
+        .btn-primary:hover:not(:disabled) {
+            background-color: #005f86;
+        }
+        
+        .btn-primary:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+
+        .status-box {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #eee;
+            font-size: 13px;
+            color: #666;
+            line-height: 1.6;
+            margin-bottom: 10px;
+        }
+
+        /* 分析结果列表 */
+        #result-list {
+            margin-top: 10px;
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .facility-item {
+            border-bottom: 1px solid #eee;
+            background: white;
+            margin-bottom: 8px;
+            border-radius: 6px;
+            padding: 12px;
+            transition: transform 0.2s;
+        }
+        
+        .facility-item:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        .facility-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .facility-name {
+            font-weight: bold; 
+            color: #333; 
+            font-size: 15px;
+        }
+
+        .facility-time {
+            font-size: 13px;
+            font-weight: bold;
+            color: #0078A8;
+            background: #f0f8ff;
+            padding: 2px 8px;
+            border-radius: 4px;
+        }
+
+        .facility-info {
+            font-size: 12px; 
+            color: #888; 
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .badge { 
+            padding: 2px 6px; 
+            border-radius: 3px; 
+            color: white; 
+            font-size: 11px; 
+            font-weight: bold;
+        }
+
+        .bg-green { background-color: #52c41a; }
+        .bg-orange { background-color: #faad14; }
+        .bg-red { background-color: #f5222d; }
+
+        /* 地图容器 */
+        #map { 
+            flex: 1;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* 加载动画 */
+        .loading {
+            text-align: center;
+            color: #0078A8;
+            padding: 20px;
+            font-size: 14px;
+        }
+        
+        /* 热力图图例说明（可选）*/
+        .legend-info {
+            font-size: 11px;
+            margin-top: 5px;
+            color: #555;
+            background: #f9f9f9;
+            padding: 4px 8px;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <!-- 左侧交互栏 -->
+    <div id="sidebar">
+        <h2>多模态可达性分析</h2>
+        
+        <div class="status-box" id="status-text">
+            1. 请使用地图左侧工具绘制区域。<br>
+            2. 选择出行方式和设施类型。<br>
+            3. 点击“开始分析”。
+        </div>
+
+        <div class="control-panel">
+            <label for="transport-mode">出行方式：</label>
+            <select id="transport-mode">
+                <option value="driving">🚗 驾车</option>
+                <option value="transit">🚌 公交/地铁</option>
+                <option value="riding">🚲 骑行</option>
+                <option value="walking">🚶 步行</option>
+            </select>
+
+            <label for="facility-type">设施类型：</label>
+            <select id="facility-type">
+                <option value="医院">🏥 医院</option>
+                <option value="公园">🌳 公园</option>
+                
+                
+            </select>
+
+            <button id="start-analysis" class="btn-primary" disabled>开始分析</button>
+            <div class="legend-info">🔥 热力图颜色越红表示可达性越高（时间越短）</div>
+        </div>
+
+        <div id="result-list"></div>
+    </div>
+
+    <!-- 地图容器 -->
+    <div id="map"></div>
+
+    <!-- JS 依赖 -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+    <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+    <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+    
+    <!-- 高德地图API配置与密钥 -->
+    <script>
+        window._AMapSecurityConfig = { 
+            securityJsCode: '3a4a313eb95bb3535fb50c137e0915f8' 
+        };
+    </script>
+    <script src="https://webapi.amap.com/maps?v=2.0&key=fdefc65b17001def2c5b84e2bc7d877c"></script>
+
+    <script>
+        // ================= 全局变量 =================
+        let drawnPolygon = null;          // 存储绘制的GeoJSON多边形
+        let facilitiesLayerGroup = null;  // 设施点图层组
+        let heatmapLayer = null;          // 可达性热力图图层
+        
+        // ================= 初始化地图 (Leaflet + 高德瓦片) =================
+        const map = L.map('map').setView([36.6512, 117.1201], 11);
+        
+        // 使用高德底图 (样式7为常规图)
+        L.tileLayer('http://webrd02.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}', { 
+            maxZoom: 18,
+            attribution: '© 高德地图'
+        }).addTo(map);
+
+        facilitiesLayerGroup = L.layerGroup().addTo(map);
+
+        // ================= 初始化绘图工具 (仅允许绘制多边形) =================
+        const drawnItems = new L.FeatureGroup();
+        map.addLayer(drawnItems);
+
+        const drawControl = new L.Control.Draw({
+            edit: { featureGroup: drawnItems },
+            draw: {
+                polygon: { allowIntersection: false, showArea: true },
+                polyline: false, rectangle: false, circle: false, marker: false, circlemarker: false
+            }
+        });
+        map.addControl(drawControl);
+
+        // 监听绘制完成事件
+        map.on('draw:created', function (e) {
+            const layer = e.layer;
+            if (e.layerType === 'polygon') {
+                drawnItems.clearLayers();      // 只保留最新绘制的多边形
+                drawnPolygon = layer.toGeoJSON();
+                drawnItems.addLayer(layer);
+                
+                const btn = document.getElementById('start-analysis');
+                btn.disabled = false;
+                btn.textContent = '✅ 区域已选定，点击开始分析';
+                document.getElementById('status-text').innerHTML = '区域已选定。<br>请选择出行方式和设施类型开始分析。<br>🔥 热力图将基于连续可达性评分生成。';
+            }
+        });
+
+        // ================= 辅助函数: 获取出行方式中文名 =================
+        function getModeName(mode) {
+            const mapMode = { 'driving': '驾车', 'transit': '公交/地铁', 'riding': '骑行', 'walking': '步行' };
+            return mapMode[mode] || mode;
+        }
+        
+        // ================= 可达性评分函数 (连续值，基于时间分钟数) =================
+        // 可达性评分 = max(0, 1 - (time / 60))，时间越短评分越高，60分钟以上为0，0分钟为1
+        // 该评分将作为热力图的强度权重，直观体现可达性差异
+        function getAccessibilityScore(timeMinutes) {
+            if (timeMinutes <= 0) return 1.0;
+            if (timeMinutes >= 60) return 0.0;
+            // 线性插值: 时间越短，评分越接近1
+            return (60 - timeMinutes) / 60;
+        }
+        
+        // 格式化时间显示: 大于等于60分钟显示为 "≥60分钟"
+        function formatTime(timeMinutes) {
+            if (timeMinutes >= 60) return '≥60 分钟';
+            return `${timeMinutes.toFixed(1)} 分钟`;
+        }
+        
+        // ================= 高德插件加载 (无需创建额外地图实例，避免冲突) =================
+        function loadAmapPlugin(pluginName) {
+            return new Promise((resolve, reject) => {
+                if (typeof AMap === 'undefined') {
+                    reject(new Error('高德地图API未加载完成'));
+                    return;
+                }
+                AMap.plugin(pluginName, () => {
+                    resolve();
+                });
+            });
+        }
+
+        // ================= 1. 搜索指定区域内的设施 (使用高德PlaceSearch) =================
+        async function searchFacilities(type, polygon) {
+            await loadAmapPlugin('AMap.PlaceSearch');
+            
+            return new Promise((resolve) => {
+                const placeSearch = new AMap.PlaceSearch({ 
+                    pageSize: 50,      
+                    pageIndex: 1, 
+                    extensions: 'all' 
+                });
+                // 将GeoJSON多边形顶点转换为高德 LngLat 数组
+                const coords = polygon.geometry.coordinates[0];
+                const path = coords.map(coord => new AMap.LngLat(coord[0], coord[1]));
+                
+                placeSearch.searchInBounds(type, path, (status, result) => {
+                    if (status === 'complete' && result.info === 'OK' && result.poiList && result.poiList.pois) {
+                        resolve(result.poiList.pois);
+                    } else {
+                        resolve([]);
+                    }
+                });
+            });
+        }
+
+        // ================= 2. 计算从区域中心点到各设施的路程时间 (多模态) =================
+        async function calculateRoutes(pois, centerCoords, mode) {
+            let pluginName = '';
+            if (mode === 'driving') pluginName = 'AMap.Driving';
+            else if (mode === 'transit') pluginName = 'AMap.Transfer';
+            else if (mode === 'riding') pluginName = 'AMap.Riding';
+            else if (mode === 'walking') pluginName = 'AMap.Walking';
+            
+            await loadAmapPlugin(pluginName);
+            
+            let router = null;
+            if (mode === 'driving') router = new AMap.Driving({ policy: AMap.DrivingPolicy.LEAST_TIME });
+            else if (mode === 'transit') router = new AMap.Transfer({ policy: AMap.TransferPolicy.LEAST_TIME });
+            else if (mode === 'riding') router = new AMap.Riding();
+            else if (mode === 'walking') router = new AMap.Walking();
+            
+            const origin = new AMap.LngLat(centerCoords[0], centerCoords[1]);
+            const results = [];
+            
+            // 并发请求所有设施路径规划
+            const promises = pois.map(poi => {
+                return new Promise((resolve) => {
+                    const destination = new AMap.LngLat(poi.location.lng, poi.location.lat);
+                    
+                    router.search(origin, destination, (status, result) => {
+                        let time = 60;        // 默认60分钟（可达性为0）
+                        let distance = 0;
+                        
+                        if (status === 'complete' && result && result.info === 'OK') {
+                            if (result.routes && result.routes.length > 0) {
+                                const route = result.routes[0];
+                                if (mode === 'transit') {
+                                    if (route.transits && route.transits.length > 0) {
+                                        time = route.transits[0].duration / 60;
+                                        distance = route.transits[0].distance;
+                                    }
+                                } else {
+                                    time = route.time / 60;
+                                    distance = route.distance;
+                                }
+                                if (time < 0.1) time = 0.1;
+                            }
+                        } else {
+                            // 规划失败，设置时间为60分钟（可达性0）
+                            time = 60;
+                            distance = 0;
+                        }
+                        
+                        results.push({
+                            name: poi.name,
+                            location: poi.location,
+                            time: time,
+                            distance: distance,
+                            mode: mode
+                        });
+                        resolve();
+                    });
+                });
+            });
+            
+            await Promise.all(promises);
+            return results;
+        }
+        
+        // ================= 3. 核心渲染: 列表 + 地图标记 + 可达性热力图 (基于连续评分) =================
+        function renderResults(results, mode) {
+            const resultList = document.getElementById('result-list');
+            resultList.innerHTML = '';
+            
+            if (!results || results.length === 0) {
+                resultList.innerHTML = '<div class="loading">未找到相关设施或无法分析可达性。</div>';
+                return;
+            }
+            
+            // 按可达时间从小到大排序
+            results.sort((a, b) => a.time - b.time);
+            
+            // 准备热力图数据: 每个设施点 [纬度, 经度, 强度(可达性评分0~1)]
+            const heatData = [];
+            
+            // 遍历每个设施，生成列表、地图标记，并收集热力图强度
+            results.forEach(item => {
+                // 计算连续可达性评分 (0~1)
+                const accessibilityScore = getAccessibilityScore(item.time);
+                // 热力图强度直接使用可达性评分，越高表示越可达
+                const intensity = accessibilityScore;
+                // 热力图数据格式: [lat, lng, intensity]
+                heatData.push([item.location.lat, item.location.lng, intensity]);
+                
+                // 根据时间阈值决定显示的高/中/低可达标签 (保留原有视觉分级，但热力图是连续的)
+                let level = '';
+                let badgeClass = '';
+                let color = '';
+                if (item.time <= 15) {
+                    level = '高可达';
+                    badgeClass = 'bg-green';
+                    color = '#52c41a';
+                } else if (item.time <= 30) {
+                    level = '中可达';
+                    badgeClass = 'bg-orange';
+                    color = '#faad14';
+                } else {
+                    level = '低可达';
+                    badgeClass = 'bg-red';
+                    color = '#f5222d';
+                }
+                
+                // 在地图上添加圆形标记 (颜色与离散等级对应，便于直观区分)
+                L.circleMarker([item.location.lat, item.location.lng], {
+                    radius: 7,
+                    fillColor: color,
+                    color: "#ffffff",
+                    weight: 1.5,
+                    opacity: 1,
+                    fillOpacity: 0.85
+                }).addTo(facilitiesLayerGroup).bindPopup(`
+                    <b>${item.name}</b><br>
+                    出行方式: ${getModeName(mode)}<br>
+                    时间: ${formatTime(item.time)}<br>
+                    距离: ${item.distance > 0 ? (item.distance / 1000).toFixed(1) + ' km' : '-'}<br>
+                    可达性评分: ${(accessibilityScore * 100).toFixed(0)}分
+                `);
+                
+                // 生成列表项
+                const itemDiv = document.createElement('div');
+                itemDiv.className = 'facility-item';
+                const distanceText = item.distance > 0 ? (item.distance / 1000).toFixed(1) + ' km' : '距离未知';
+                itemDiv.innerHTML = `
+                    <div class="facility-header">
+                        <span class="facility-name">${item.name}</span>
+                        <span class="badge ${badgeClass}">${level}</span>
+                    </div>
+                    <div class="facility-info">
+                        <span>📍 ${distanceText}</span>
+                        <span class="facility-time">⏱️ ${formatTime(item.time)}</span>
+                    </div>
+                    <div style="font-size: 11px; color: #0078A8; margin-top: 6px;">
+                        可达性指数: ${(accessibilityScore * 100).toFixed(0)}/100
+                    </div>
+                `;
+                resultList.appendChild(itemDiv);
+            });
+            
+            // ========== 基于可达性计算结果生成热力图 (连续强度，体现不同可达性) ==========
+            if (heatmapLayer) {
+                map.removeLayer(heatmapLayer);
+            }
+            
+            if (heatData.length > 0) {
+                // 配置热力图样式: 半径适中，渐变从低可达(蓝)到高可达(红)
+                heatmapLayer = L.heatLayer(heatData, {
+                    radius: 30,          // 影响半径，稍大使得热力过渡平滑
+                    blur: 20,            // 模糊度
+                    maxZoom: 17,
+                    minOpacity: 0.3,
+                    gradient: {
+                        0.0: '#2c7bb6',   // 可达性低 (蓝色)
+                        0.3: '#abd9e9',
+                        0.5: '#ffffbf',
+                        0.7: '#fdae61',
+                        1.0: '#d7191c'    // 可达性高 (红色)
+                    }
+                }).addTo(map);
+            }
+        }
+        
+        // ================= 主分析流程 =================
+        document.getElementById('start-analysis').addEventListener('click', async function() {
+            if (!drawnPolygon) {
+                alert('请先使用左侧绘图工具绘制分析区域（多边形）。');
+                return;
+            }
+            
+            const mode = document.getElementById('transport-mode').value;
+            const type = document.getElementById('facility-type').value;
+            const statusText = document.getElementById('status-text');
+            const resultList = document.getElementById('result-list');
+            const btn = document.getElementById('start-analysis');
+            
+            // 重置界面: 清空旧设施图层和热力图
+            facilitiesLayerGroup.clearLayers();
+            if (heatmapLayer) {
+                map.removeLayer(heatmapLayer);
+                heatmapLayer = null;
+            }
+            resultList.innerHTML = '<div class="loading">正在规划路径并计算可达性，请稍候...</div>';
+            btn.disabled = true;
+            btn.textContent = '分析进行中...';
+            statusText.innerHTML = '🔍 正在搜索设施并计算多模态可达时间，请耐心等待...';
+            
+            try {
+                // 1. 计算区域中心点 (使用 turf)
+                const center = turf.centroid(drawnPolygon);
+                const centerCoords = center.geometry.coordinates; // [lng, lat]
+                
+                // 2. 搜索区域内的设施
+                const pois = await searchFacilities(type, drawnPolygon);
+                if (pois.length === 0) {
+                    resultList.innerHTML = '<div class="loading">⚠️ 该区域内未找到相关设施，请扩大区域或更换设施类型。</div>';
+                    statusText.innerHTML = '未找到设施，请尝试其他区域或设施类型。';
+                    btn.disabled = false;
+                    btn.textContent = '✅ 区域已选定，点击开始分析';
+                    return;
+                }
+                
+                // 3. 计算从区域中心点到每个设施的多模态路径时间
+                const results = await calculateRoutes(pois, centerCoords, mode);
+                
+                // 4. 渲染分析结果: 列表、地图标记、可达性热力图（基于连续可达性评分）
+                renderResults(results, mode);
+                
+                // 更新状态栏信息
+                const avgTime = results.reduce((sum, r) => sum + r.time, 0) / results.length;
+                const avgScore = results.reduce((sum, r) => sum + getAccessibilityScore(r.time), 0) / results.length;
+                statusText.innerHTML = `✅ 分析完成！<br>📊 共分析 ${results.length} 个${type}<br>🚗 出行方式：${getModeName(mode)}<br>⏱️ 平均可达时间：${avgTime < 60 ? avgTime.toFixed(1) + '分钟' : (avgTime/60).toFixed(1) + '小时'}<br>🔥 平均可达性评分: ${(avgScore * 100).toFixed(0)}/100<br>🌡️ 热力图颜色越红可达性越高`;
+                
+            } catch (error) {
+                console.error('分析出错:', error);
+                resultList.innerHTML = `<div class="loading" style="color:red">❌ 分析出错：${error.message || '请检查网络或高德API配置'}<br>可尝试刷新页面重试。</div>`;
+                statusText.innerHTML = '分析失败，请检查网络或重试。';
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '✅ 区域已选定，点击开始分析';
+            }
+        });
+        
+        // 初始提示优化
+        const initStatus = document.getElementById('status-text');
+        initStatus.innerHTML = '1. 使用地图左侧工具栏的“多边形”图标绘制分析区域。<br>2. 选择出行方式和设施类型。<br>3. 点击“开始分析”，系统将生成基于可达性评分的连续热力图。';
+        
+        // 确保 Leaflet 绘图工具在移动端或小屏幕不遮挡关键控件 (无需额外操作)
+    </script>
+</body>
+</html>
